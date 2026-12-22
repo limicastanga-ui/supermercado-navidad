@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Supermercado Navidad 3D - Móvil</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#101b20;color:#fff;font-family:system-ui,Arial;overflow:hidden;touch-action:none}
+#app{height:100dvh;display:flex;flex-direction:column;background:#13242a}
+header{height:44px;flex-shrink:0;background:#a51d2b;text-align:center;padding:8px;font-weight:900;letter-spacing:.5px}
+#view{position:relative;flex:1;min-height:0;background:#b6d8e4}
+canvas{width:100%;height:100%;display:block}
+#hud{position:absolute;top:8px;left:8px;background:#14232bdd;border:1px solid #e5c45e;border-radius:10px;padding:7px 10px;font-size:12px;line-height:1.6}
+#objective{position:absolute;top:8px;right:8px;background:#14232bdd;border-radius:10px;padding:7px;font-size:11px;text-align:right}
+#hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#14232be8;border:1px solid #e5c45e;border-radius:12px;padding:9px 12px;text-align:center;font-size:12px;white-space:nowrap}
+#controls{height:158px;flex-shrink:0;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#182a30}
+.pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:42px 42px 42px;gap:3px}
+button{border:1px solid #e2c15b;background:#293f46;color:#fff;border-radius:12px;font-weight:bold;font-size:17px;touch-action:none}
+.pad button{font-size:20px;background:#324951}
+#up{grid-column:2}#left{grid-column:1;grid-row:2}#down{grid-column:2;grid-row:2}#right{grid-column:3;grid-row:2}
+.actions{display:grid;grid-template-columns:72px 72px;gap:8px}
+.actions button{height:58px;font-size:12px;background:#a52230}
+#interact{grid-column:span 2;background:#d39a26;color:#1c2020;height:48px}
+#drawer{position:absolute;inset:0;background:#081317eF;display:none;overflow:auto;padding:15px}
+#drawer h2{margin:5px 0 12px;color:#ffdc70}
+#drawer button{padding:10px;margin:5px 0;width:100%;font-size:14px}
+.item{padding:10px;background:#20343b;border-radius:9px;margin:8px 0}
+#close{background:#a51d2b}
+#start{position:absolute;inset:0;background:#071318dd;display:flex;align-items:center;justify-content:center;padding:20px}
+#startbox{background:#1d333a;border:2px solid #e6c45b;border-radius:16px;padding:18px;text-align:center;max-width:330px}
+#startbox button{background:#a51d2b;padding:12px 20px}
+.small{font-size:12px;color:#cbd9d8}
+</style>
+</head>
+<body>
+<div id="app">
+<header>🎄 SUPER NAVIDAD · SIMULATOR</header>
+<div id="view">
+<canvas id="game"></canvas>
+<div id="hud">💵 <b id="money">$150</b><br>🛒 Carrito: <span id="basket">0</span><br>📦 Stock: <span id="stock">12</span></div>
+<div id="objective">DÍA 1 · 09:00<br>⭐ Nivel <span id="level">1</span><br>🎯 Atendé clientes</div>
+<div id="hint">Acercate a una góndola y tocá INTERACTUAR</div>
+<div id="drawer"><h2 id="drawerTitle">🛒 Tienda</h2><div id="drawerContent"></div><button id="close">Volver al supermercado</button></div>
+<div id="start"><div id="startbox"><h2>🎅 ¡Bienvenido al súper!</h2><p>Reponé productos, armá tu carrito, atendé clientes y comprá mejoras.</p><p class="small">Juego pensado para jugar en vertical desde el celular.</p><button id="play">EMPEZAR A JUGAR</button></div></div>
+</div>
+<div id="controls">
+<div class="pad"><button id="up">▲</button><button id="left">◀</button><button id="down">▼</button><button id="right">▶</button></div>
+<div class="actions"><button id="cart">🛒<br>Carrito</button><button id="shop">🛠️<br>Mejoras</button><button id="interact">E · INTERACTUAR</button></div>
+</div>
+</div>
+<script>
+(()=>{
+const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d');
+let money=150,basket=0,stock=12,sales=0,level=1,started=false,drawer=false;
+let px=0,pz=0,keys={},near='aisle',clock=9,mins=0;
+let upgrades={cashier:0,cleaner:0,stock:0,shelves:0,decor:0};
+let customers=[{x:-2,z:6,phase:0},{x:2,z:8,phase:1},{x:4,z:11,phase:2}];
+function resize(){let r=canvas.getBoundingClientRect();canvas.width=Math.max(320,r.width*devicePixelRatio);canvas.height=Math.max(300,r.height*devicePixelRatio;);ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+// fix canvas sizing
+function fit(){let r=canvas.getBoundingClientRect();canvas.width=r.width*devicePixelRatio;canvas.height=r.height*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+window.addEventListener('resize',fit);fit();
+function project(wx,wz){let W=canvas.clientWidth,H=canvas.clientHeight;let dx=wx-px,dz=wz-pz+4;let scale=H/(dz+3)*.75;return {x:W/2+dx*scale*1.1,y:H*.57-dz*scale*.34,s:scale};}
+function box(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
+function draw(){
+let W=canvas.clientWidth,H=canvas.clientHeight;
+ctx.clearRect(0,0,W,H);box(0,0,W,H,'#b7d9e5');
+box(0,H*.42,W,H*.58,'#d9c8ac');
+// rear wall, holiday trim and ceiling lights
+box(0,H*.22,W,H*.2,'#c4b7a4');box(0,H*.22,W,8,'#20583c');
+for(let i=0;i<15;i++){ctx.fillStyle=['#ff4a4a','#ffe16b','#50df91'][i%3];ctx.beginPath();ctx.arc(i*W/14,H*.23,3,0,Math.PI*2);ctx.fill();}
+box(W*.25,H*.08,W*.5,H*.12,'#a51e2b');ctx.fillStyle='#fff';ctx.font='bold '+Math.max(15,W*.045)+'px system-ui';ctx.textAlign='center';ctx.fillText('🎄 SUPER NAVIDAD 🎄',W/2,H*.15);
+for(let i=0;i<8;i++){let p=project(-5+i*1.45,8+(i%2)*2);let w=p.s*1.15,h=p.s*1.15;if(p.y>H+100||p.s<1)continue;
+box(p.x-w/2,p.y-h,w,h,'#5e5145');for(let j=0;j<3;j++){box(p.x-w/2,p.y-h+j*h/3,w,h*.06,'#d6c8b8');for(let k=0;k<4;k++)box(p.x-w/2+k*w/4+3,p.y-h+j*h/3-h*.22,w*.17,h*.2,['#d33340','#3184c9','#e5b42e','#399657'][k]);}}
+let t=project(5,7);ctx.fillStyle='#17613c';ctx.beginPath();ctx.moveTo(t.x,t.y-t.s*2);ctx.lineTo(t.x-t.s,t.y);ctx.lineTo(t.x+t.s,t.y);ctx.fill();ctx.beginPath();ctx.moveTo(t.x,t.y-t.s*1.4);ctx.lineTo(t.x-t.s*.8,t.y+t.s*.4);ctx.lineTo(t.x+t.s*.8,t.y+t.s*.4);ctx.fill();ctx.fillStyle='#ffdf62';ctx.beginPath();ctx.arc(t.x,t.y-t.s*2,5,0,7);ctx.fill();
+customers.forEach((c,i)=>{let p=project(c.x,c.z);ctx.fillStyle='#edbd91';ctx.beginPath();ctx.arc(p.x,p.y-p.s*.45,p.s*.2,0,7);ctx.fill();box(p.x-p.s*.22,p.y-p.s*.3,p.s*.44,p.s*.5,['#c52636','#2a6dc0','#27814a'][i]);});
+let me=project(0,0);box(W/2-18,H*.83,36,42,'#263d46');box(W/2-12,H*.83,24,10,'#e7e7e7');
+ctx.fillStyle='#fff';ctx.font='12px system-ui';ctx.textAlign='center';ctx.fillText('Tu personaje',W/2,H*.95);
+near=pz>5&&pz<12?'góndola':pz>13?'caja':'supermercado';
+document.querySelector('#hint').textContent=near==='góndola'?'📦 E: agarrar producto / reponer':near==='caja'?'🧾 E: cobrar cliente':'🚶 Explorá el súper y acercate a los estantes';
+}
+function ui(){document.querySelector('#money').textContent='$'+money;document.querySelector('#basket').textContent=basket;document.querySelector('#stock').textContent=stock;document.querySelector('#level').textContent=level;document.querySelector('#objective').innerHTML='DÍA 1 · '+String(clock).padStart(2,'0')+':'+String(mins).padStart(2,'0')+'<br>⭐ Nivel '+level+'<br>🎯 Ventas: '+sales;}
+function move(){if(!started||drawer)return;if(keys.up)pz+=.12;if(keys.down)pz-=.12;if(keys.left)px-=.12;if(keys.right)px+=.12;px=Math.max(-5,Math.min(5,px));pz=Math.max(-2,Math.min(18,pz));draw();}
+function interact(){if(!started)return;if(pz>5&&pz<12){if(stock>0){stock--;basket++;document.querySelector('#hint').textContent='¡Producto agregado al carrito!';}else document.querySelector('#hint').textContent='No queda stock. Comprá reposición en mejoras.';}else if(pz>=13){if(basket){money+=basket*35;sales+=basket;customers=Math.max(1,sales);basket=0;level=Math.floor(sales/5)+1;document.querySelector('#hint').textContent='¡Cobraste la compra! Ganaste dinero.';}else document.querySelector('#hint').textContent='Tu carrito está vacío. Buscá productos.';}else{document.querySelector('#hint').textContent='Acercate a una góndola o a la caja para interactuar.';}ui();draw();}
+function openPanel(type){drawer=true;document.querySelector('#drawer').style.display='block';let title=document.querySelector('#drawerTitle'),content=document.querySelector('#drawerContent');content.innerHTML='';if(type==='cart'){title.textContent='🛒 Carrito y caja';content.innerHTML='<div class="item">Productos en carrito: <b>'+basket+'</b><br>Valor estimado: $'+basket*35+'</div><button id="checkout">🧾 Cobrar compra</button><button id="grab">📦 Agarrar producto (+1)</button>';document.querySelector('#checkout').onclick=()=>{if(basket){money+=basket*35;sales+=basket;basket=0;level=Math.floor(sales/5)+1;ui();}openPanel('cart');};document.querySelector('#grab').onclick=()=>{if(stock>0){stock--;basket++;ui();}openPanel('cart');};}
+else{title.textContent='🛠️ Mejoras y empleados';let arr=[['cashier','🧑‍💼 Cajero automático',500,'Cobra ventas automáticamente'],['cleaner','🧹 Agente de servicio',350,'Limpia y mejora la reputación'],['stock','📦 Repositor',450,'Repone stock automáticamente'],['shelves','🛒 Más góndolas',700,'Aumenta la capacidad'],['decor','🎄 Decoración navideña',250,'Atrae más clientes']];arr.forEach(a=>{let d=document.createElement('div');d.className='item';d.innerHTML='<b>'+a[1]+'</b><br>'+a[3]+'<br>Nivel: '+upgrades[a[0]]+'<br><button>Comprar $'+a[2]+'</button>';d.querySelector('button').onclick=()=>{if(money>=a[2]){money-=a[2];upgrades[a[0]]++;if(a[0]==='stock')stock+=5;document.querySelector('#hint').textContent='¡Mejora comprada!';ui();openPanel('shop');}};content.appendChild(d);});}
+}
+document.querySelector('#close').onclick=()=>{drawer=false;document.querySelector('#drawer').style.display='none';draw();};
+document.querySelector('#cart').onclick=()=>openPanel('cart');document.querySelector('#shop').onclick=()=>openPanel('shop');document.querySelector('#interact').onclick=interact;
+document.querySelector('#play').onclick=()=>{started=true;document.querySelector('#start').style.display='none';draw();};
+[['up','up'],['down','down'],['left','left'],['right','right']].forEach(([id,k])=>{let b=document.getElementById(id);b.onpointerdown=e=>{keys[k]=true;b.setPointerCapture(e.pointerId)};b.onpointerup=b.onpointercancel=()=>keys[k]=false;});
+document.addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(k==='w'||k==='arrowup')keys.up=true;if(k==='s'||k==='arrowdown')keys.down=true;if(k==='a'||k==='arrowleft')keys.left=true;if(k==='d'||k==='arrowright')keys.right=true;if(k==='e')interact();});
+document.addEventListener('keyup',e=>{let k=e.key.toLowerCase();if(['w','arrowup'].includes(k))keys.up=false;if(['s','arrowdown'].includes(k))keys.down=false;if(['a','arrowleft'].includes(k))keys.left=false;if(['d','arrowright'].includes(k))keys.right=false;});
+setInterval(()=>{if(started&&!drawer){mins+=5;if(mins>=60){mins=0;clock=(clock+1)%24;}if(upgrades.cashier)money+=upgrades.cashier*20;if(upgrades.stock)stock+=upgrades.stock;ui();}},5000);
+ui();draw();setInterval(move,35);
+})();
+</script>
+</body>
+</html>
